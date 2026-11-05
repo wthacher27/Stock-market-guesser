@@ -34,6 +34,39 @@ Then open http://127.0.0.1:5000. The models train when the server starts, which 
 - **The models.** A 500-day backtest showing how each model would have done, compared with just guessing
   yesterday's close.
 
+## Self-host on a spare PC (free)
+
+Runs on any always-on Ubuntu Server 24.04 box, with a free public HTTPS URL from Tailscale Funnel. You don't
+need a domain or port forwarding, and your home IP stays hidden.
+
+1. Install Ubuntu Server (tick **Install OpenSSH server**), and set the BIOS to power on after a power loss.
+2. Install the app as a service:
+   ```
+   sudo apt update && sudo apt full-upgrade -y && sudo apt install -y git python3-venv unattended-upgrades
+   sudo useradd --system --no-create-home --home-dir /opt/stock-guesser --shell /usr/sbin/nologin guesser
+   sudo install -d -o guesser -g guesser /opt/stock-guesser
+   sudo -u guesser git clone https://github.com/wthacher27/Stock-market-guesser.git /opt/stock-guesser
+   sudo -u guesser python3 -m venv /opt/stock-guesser/.venv
+   sudo -u guesser /opt/stock-guesser/.venv/bin/pip install -r /opt/stock-guesser/requirements.txt
+   sudo cp /opt/stock-guesser/deploy/stock-guesser.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now stock-guesser
+   ```
+   Guesses are saved in `/var/lib/stock-guesser`. To keep the guesses you already have, run
+   `sudo systemctl stop stock-guesser`, copy your old `data/game.db` there, run
+   `sudo chown guesser:guesser /var/lib/stock-guesser/game.db`, and start the service again.
+3. Make it public:
+   ```
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up                 # open the login link it prints
+   sudo tailscale funnel --bg 8000   # follow the link if it asks you to enable Funnel
+   sudo ufw allow OpenSSH && sudo ufw enable
+   ```
+   `tailscale funnel status` prints the public URL (`https://<machine>.<tailnet>.ts.net`). You can rename
+   the machine in the Tailscale admin console.
+
+To update: `cd /opt/stock-guesser && sudo -u guesser git pull && sudo -u guesser .venv/bin/pip install -r requirements.txt && sudo systemctl restart stock-guesser`.
+Logs: `journalctl -u stock-guesser -f`.
+
 ## Host it online (Render)
 
 1. Push this repo to GitHub.

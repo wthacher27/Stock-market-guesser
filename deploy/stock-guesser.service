@@ -1,0 +1,18 @@
+# Copy to /etc/systemd/system/, then: sudo systemctl daemon-reload && sudo systemctl enable --now stock-guesser
+# Don't add --preload: app.py starts its training thread at import, and it must run in the worker.
+[Unit]
+Description=Stock Market Guesser
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=guesser
+WorkingDirectory=/opt/stock-guesser
+Environment=DATA_DIR=/var/lib/stock-guesser
+StateDirectory=stock-guesser
+ExecStart=/opt/stock-guesser/.venv/bin/gunicorn app:app --bind 127.0.0.1:8000 --workers 1 --threads 4 --timeout 300
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
