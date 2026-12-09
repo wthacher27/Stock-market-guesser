@@ -14,6 +14,13 @@ python app.py
 
 Then open http://127.0.0.1:5000. The models train when the server starts, which takes about 10 seconds.
 
+To run the tests (offline; they never touch `data/`):
+
+```
+pip install pytest
+python -m pytest
+```
+
 ## How to play
 
 - **Live game.** After each day's close, guess the next trading day's close. Each browser gets one guess,
@@ -24,13 +31,15 @@ Then open http://127.0.0.1:5000. The models train when the server starts, which 
 - **Scoreboard.** Each trading day the five closest entrants score 10, 7, 5, 3 and 1 points (ties share the
   better place), and points reset every calendar quarter. There are two leagues:
   - **Humans vs bots:** days at least one person guessed, with You and Humanity competing against the bots.
-  - **Bot league:** every trading day, bots only, so the models keep scoring even when nobody plays.
+  - **Bot league:** every trading day the server is running, bots only, so the models keep scoring even when
+    nobody plays.
 
   A head-to-head table shows Humanity's and your win-loss record against each bot.
 - **Practice.** Get a random "mystery day" from the last two years, with 60 days of chart and no date.
   Guess the next close and the answer is revealed right away. Each day's forecasts come from models retrained
   at the start of that month on only the data before it, so they're never more than a month out of date.
-  That retraining runs in the background when the server starts, so practice takes two or three minutes to warm up.
+  That retraining runs in the background and is saved to `DATA_DIR/backtest.pkl`. Practice takes two or three
+  minutes to warm up the first time the server starts. After a restart it's ready within seconds.
 - **The models.** A 500-day backtest showing how each model would have done, compared with just guessing
   yesterday's close.
 
@@ -67,6 +76,36 @@ need a domain or port forwarding, and your home IP stays hidden.
 To update: `cd /opt/stock-guesser && sudo -u guesser git pull && sudo -u guesser .venv/bin/pip install -r requirements.txt && sudo systemctl restart stock-guesser`.
 Logs: `journalctl -u stock-guesser -f`.
 
+**Backups.** Once a day the app copies `game.db` to `/var/lib/stock-guesser/backups/` and keeps the last 14 copies.
+Those copies live on the same disk, so every so often pull one onto another machine, for example from the dev PC:
+`scp <user>@<server>:/var/lib/stock-guesser/backups/game-*.db .`
+
+**Dependencies** are pinned to exact versions in `requirements.txt`. If the logs keep saying "Couldn't reach Yahoo
+Finance" for days, Yahoo has probably changed its API. Bump `yfinance`, run the tests, push, and update.
+
+## Host it on AWS (Lightsail)
+
+A single Ubuntu VM. Guesses live on its disk, and Caddy handles HTTPS.
+
+1. In the Lightsail console, create an instance: **Linux/Unix → OS Only → Ubuntu 24.04 LTS**, with the **2 GB RAM**
+   plan (the models need about 2 GB).
+2. **Networking** tab: create a **static IP** and attach it. Under IPv4 firewall, add a rule for **HTTPS (443)**.
+   SSH (22) and HTTP (80) are already open, and Caddy needs 80 to get its certificate.
+3. Optional: if you have a domain, add an `A` record pointing at the static IP.
+4. Click **Connect using SSH** and run:
+   ```
+   curl -fsSL https://raw.githubusercontent.com/wthacher27/Stock-market-guesser/main/deploy/aws-setup.sh | sudo bash -s -- yourdomain.com
+   ```
+   Leave off `-- yourdomain.com` to get a free `https://<ip>.sslip.io` URL. The script prints the URL at the end.
+5. **Snapshots** tab: turn on **automatic snapshots**. The app's daily backups sit on the same disk, and snapshots
+   copy them off it.
+
+6. Point a free uptime monitor (e.g. UptimeRobot) at `https://<your-url>/healthz`. It returns 503 while the app is
+   loading, or once a close is more than 3 hours late. That second case usually means Yahoo is blocking the server.
+
+To update, push to GitHub and run the same command again. Logs: `journalctl -u stock-guesser -f`.
+To move existing guesses over, see the `game.db` steps in the self-host section above.
+
 ## Host it online (Render)
 
 1. Push this repo to GitHub.
@@ -91,8 +130,9 @@ keeps running on the saved prices, and rounds are scored once Yahoo answers agai
 |---|---|
 | `market.py` | Loads prices and works out NYSE trading days and lock times. |
 | `ml.py` | Builds features (recent returns, moving-average gaps, volatility, RSI, range, volume) and trains every model on all saved history (`TRAIN_YEARS` can limit it) to predict tomorrow's % return, then calibrates each one by pulling noisy forecasts toward the typical daily drift. |
-| `game.py` | Stores rounds and guesses in SQLite (`DATA_DIR/game.db`) and scores them. |
-| `app.py` | Flask server. Refreshes prices every 10 minutes and retrains when a new close arrives. |
+| `game.py` | Stores rounds and guesses in SQLite (`DATA_DIR/game.db`), scores them, and makes the daily backup. |
+| `app.py` | Flask server. A background thread refreshes prices every 10 minutes and, when a new close arrives, retrains and opens the next round. |
+| `tests/` | Offline pytest suite. |
 | `static/` | The single-page front end (Chart.js for the price chart). |
 
 Naive Bayes is a classifier, so it sorts days into five return buckets. Its forecast is each bucket's

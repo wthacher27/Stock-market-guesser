@@ -200,3 +200,9 @@ td.about { white-space: normal; color: var(--ink-2); min-width: 220px; text-alig
 
 .prose p { color: var(--ink-2); max-width: 75ch; margin: 0 0 10px; }
 .prose p:last-child { margin-bottom: 0; }
+
+.streak {
+  display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px;
+  background: var(--down-wash); color: var(--you); font-size: 13px; font-weight: 600; vertical-align: 1px;
+}
+.intro ol { margin: 0 0 14px; padding-left: 20px; color: var(--ink-2); display: grid; gap: 6px; }

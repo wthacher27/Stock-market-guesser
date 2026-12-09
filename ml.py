@@ -4,10 +4,14 @@ Every model predicts tomorrow's % return from today's features; the price is
 today's close compounded by that return. Training on returns rather than raw
 prices keeps the models from simply memorizing the price level.
 """
+import hashlib
+import pickle
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression
@@ -25,6 +29,9 @@ TEST_DAYS = 500  # ~2 years held out for the backtest and practice mode
 TRAIN_YEARS = None
 BASELINE = "No Change (baseline)"
 ENSEMBLE = "Ensemble (average)"
+# A saved backtest is reused only by this exact file and library versions; any edit here retrains it.
+FINGERPRINT = hashlib.sha256(
+    Path(__file__).read_bytes() + sklearn.__version__.encode() + pd.__version__.encode()).hexdigest()
 
 
 class BinnedNaiveBayes(BaseEstimator, RegressorMixin):
@@ -181,16 +188,34 @@ class Backtester:
 
     Each calendar month's days are forecast by models retrained on only the data before that month, so a
     forecast is never more than a month out of date. Finished months are cached: the first run retrains
-    about 25 times, and after that each new close only redoes the current month.
+    about 25 times, and after that each new close only redoes the current month. With a `path`, the cache is
+    saved there, so a restart doesn't start over.
     """
 
-    def __init__(self):
-        self._months = {}  # Period -> DataFrame of % return forecasts, one column per model
+    def __init__(self, path: Path | None = None):
+        self.path = path
+        self._months = self._load()  # Period -> DataFrame of % return forecasts, one column per model
+
+    def _load(self) -> dict:
+        if self.path is None or not self.path.exists():
+            return {}
+        try:
+            saved = pickle.loads(self.path.read_bytes())
+            return saved["months"] if saved["fingerprint"] == FINGERPRINT else {}
+        except Exception as e:
+            print(f"Ignoring saved backtest {self.path} ({e})", flush=True)
+            return {}
+
+    def _save(self):
+        partial = self.path.with_suffix(".tmp")
+        partial.write_bytes(pickle.dumps({"fingerprint": FINGERPRINT, "months": self._months}))
+        partial.replace(self.path)
 
     def run(self, df: pd.DataFrame) -> Backtest:
         X, y, _ = _dataset(df)
         test = X.index[-TEST_DAYS:]
         months = test.to_period("M").unique()
+        changed = False
         for month in months:
             days = X.index[X.index.to_period("M") == month]
             cached = self._months.get(month)
@@ -199,8 +224,12 @@ class Backtester:
                 X_tr, y_tr = _recent(X[before], y[before])
                 self._months[month] = pd.DataFrame(
                     {name: clone(m).fit(X_tr, y_tr).predict(X.loc[days]) for name, m in MODELS.items()}, index=days)
+                changed = True
         for old in set(self._months) - set(months):
             del self._months[old]
+            changed = True
+        if changed and self.path is not None:
+            self._save()
 
         forecast = pd.concat(self._months[m] for m in months).loc[test]
         returns = _with_extras({name: forecast[name].to_numpy() for name in forecast})

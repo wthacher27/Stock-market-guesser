@@ -74,6 +74,8 @@ def load_history(now: datetime) -> pd.DataFrame:
             raise
         print(f"Couldn't reach Yahoo Finance ({e}); using saved prices through {df.index[-1].date()}", flush=True)
 
+    # Yahoo occasionally sends a date twice or a bar with no prices; keep one complete bar per date.
+    df = df[~df.index.duplicated(keep="last")].dropna(subset=["High", "Low", "Close"]).sort_index()
     # During the session Yahoo's bar for today is a live quote, not a close.
     if df.index[-1].date() == now.date() and now.time() < CLOSE_FINAL:
         df = df.iloc[:-1]

@@ -2,7 +2,7 @@
 import json
 import sqlite3
 import statistics
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -37,6 +37,25 @@ def connect():
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     return conn
+
+
+def backup(keep=14):
+    """Copy the database to DATA_DIR/backups once a day, keeping the newest `keep` copies."""
+    folder = DB.parent / "backups"
+    target = folder / f"game-{date.today():%Y-%m-%d}.db"
+    if target.exists():
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(".tmp")
+    src, dst = connect(), sqlite3.connect(partial)
+    try:
+        src.backup(dst)  # consistent even while the app is writing
+    finally:
+        dst.close()
+        src.close()
+    partial.replace(target)
+    for old in sorted(folder.glob("game-*.db"))[:-keep]:
+        old.unlink()
 
 
 def _day(ts) -> str:
@@ -76,6 +95,19 @@ def player_guess(base_date, player):
     return row["guess"] if row else None
 
 
+def streak(player, latest_open: bool) -> int:
+    """Rounds in a row the player guessed, newest first. A latest round that's still open doesn't break it yet."""
+    with connect() as conn:
+        days = [r["base_date"] for r in conn.execute("SELECT base_date FROM rounds ORDER BY base_date DESC")]
+        mine = {r["base_date"] for r in conn.execute("SELECT base_date FROM guesses WHERE player = ?", (player,))}
+    if days and latest_open and days[0] not in mine:
+        days = days[1:]
+    n = 0
+    while n < len(days) and days[n] in mine:
+        n += 1
+    return n
+
+
 def crowd(base_date):
     """(number of guesses, their median) for a round."""
     with connect() as conn:
@@ -105,12 +137,12 @@ def score(pred, base, actual) -> dict:
 
 
 def score_round(players: dict, base, actual) -> dict:
-    """Score {player: predicted close} against the actual close."""
+    """Score {player: predicted close} against the actual close. The winners are everyone in 1st place."""
     scores = {p: score(v, base, actual) for p, v in players.items()}
-    best = min(s["err"] for s in scores.values())
+    places = placings(players, actual)
     bots = [p for p in scores if p not in (HUMANITY, YOU)]
-    return {"scores": scores,
-            "winners": [p for p, s in scores.items() if s["err"] == best],
+    return {"scores": scores, "places": places,
+            "winners": [p for p, n in places.items() if n == 1],
             "best_model": min(bots, key=lambda p: scores[p]["err"])}
 
 
@@ -144,12 +176,10 @@ def history(player, limit=30) -> list:
     otherwise from the bot league."""
     out = []
     for r, bots, humans, count in _finished(player):
-        players = {**bots, **humans}
-        places = placings(players, r["actual"])
+        result = score_round({**bots, **humans}, r["base_close"], r["actual"])
         out.append({"base_date": r["base_date"], "target_date": r["target_date"], "base": r["base_close"],
                     "actual": r["actual"], "guesses": count, "league": "main" if humans else "bots",
-                    "places": places, "points": {p: POINTS.get(n, 0) for p, n in places.items()},
-                    **score_round(players, r["base_close"], r["actual"])})
+                    "points": {p: POINTS.get(n, 0) for p, n in result["places"].items()}, **result})
         if len(out) == limit:
             break
     return out

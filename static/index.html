@@ -4,8 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stock Market Guesser</title>
+  <meta name="description" content="Guess where the S&amp;P 500 closes tomorrow and take on ten machine-learning models. One guess a day, free, no sign-up.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Stock Market Guesser: you vs the bots">
+  <meta property="og:description" content="Guess where the S&amp;P 500 closes tomorrow and take on ten machine-learning models. One guess a day, free, no sign-up.">
+  <meta name="twitter:card" content="summary">
+  <meta name="theme-color" content="#2a78d6">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="chart.umd.js"></script>  <!-- Chart.js 4.4.1, from the npm package -->
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -27,6 +34,15 @@
     <p id="loading" class="card muted">Loading market data and training models…</p>
 
     <section id="tab-live" class="tab" hidden>
+      <article class="card intro" id="intro" hidden>
+        <h2>How to play</h2>
+        <ol>
+          <li>Guess where the S&amp;P 500 will close on the next trading day. You get one guess, and it locks at the 9:30 AM ET open.</li>
+          <li>Once you lock in, you see what ten machine-learning models guessed, and the median of every player's guess (<b>Humanity</b>).</li>
+          <li>After the 4:00 PM close, the five closest guesses score points. Come back every day to build your 🔥 streak and climb the quarterly scoreboard.</li>
+        </ol>
+        <button class="secondary" id="intro-done">Got it</button>
+      </article>
       <article class="card" id="last-round" hidden></article>
       <div class="grid">
         <article class="card">

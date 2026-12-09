@@ -16,6 +16,7 @@ const ordinal = (n) => {
 // Places 1–5 score points (green); 6th or worse doesn't (red).
 const placeTone = (place) => (place <= 5 ? "up" : "down");
 const wlt = ([w, l, t]) => `${w}–${l}${t ? `–${t}` : ""}`;
+const streakBadge = (n) => (n ? ` <span class="streak" title="You've guessed ${plural(n, "trading day", "trading days")} in a row">🔥 ${n}</span>` : "");
 const YOU = "You";
 const HUMANITY = "Humanity";
 const BASELINE = "No Change (baseline)";
@@ -32,7 +33,7 @@ async function api(path, body) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({ error: res.statusText }));
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status });
   return data;
 }
 
@@ -257,24 +258,24 @@ function renderLive(s) {
   const target = day(s.target_date);
   const call = $("#call");
   // Only rebuild the call card when the round changes, so a refresh can't wipe a half-typed guess.
-  const key = `${s.as_of}|${s.guess}|${s.open}`;
+  const key = `${s.as_of}|${s.guess}|${s.open}|${s.streak}`;
   if (key === callKey) {
     // unchanged
   } else if (s.guess != null) {
     const chg = change(s.guess, s.last_close);
-    call.innerHTML = `<h2>Your call</h2>
+    call.innerHTML = `<h2>Your call${streakBadge(s.streak)}</h2>
       <p class="lede">You're locked in for the close on <b>${target}</b>.</p>
       <div class="locked"><span class="locked-value">${money(s.guess)}</span><span class="${tone(chg)}">${pct(chg)}</span></div>
       <p class="muted" id="crowd-line"></p>
       <p class="notice">Results post after the 4:00 PM ET close on ${target}. Come back then to see who won.
         Can't wait? Warm up in <a href="#" data-goto="practice">Practice</a>.</p>`;
   } else if (!s.open) {
-    call.innerHTML = `<h2>Your call</h2>
+    call.innerHTML = `<h2>Your call${streakBadge(s.streak)}</h2>
       <p class="notice">The ${target} session has already opened, so guessing for it is closed.
         A new round opens after today's 4:00 PM ET close. Meanwhile, try <a href="#" data-goto="practice">Practice</a>.</p>
       <p class="muted" id="crowd-line"></p>`;
   } else {
-    call.innerHTML = `<h2>Your call</h2>
+    call.innerHTML = `<h2>Your call${streakBadge(s.streak)}</h2>
       <p class="lede">Where will the S&amp;P 500 close on <b>${target}</b>?</p>
       ${guessForm("Lock it in")}
       <p class="muted" id="countdown">${countdown(s.lock_at)}</p>
@@ -354,12 +355,26 @@ function renderLastRound(s) {
       : `<p class="notice">Nobody guessed this round, so it only counted in the bot league.
           Best bot: ${r.best_model}, off by ${money(r.scores[r.best_model].err)}.</p>`}
     ${records.length ? `<p class="muted">Record vs the bots in ${sb.current}: ${records.join(" · ")}.
-      <a href="#" data-goto="scoreboard">See the scoreboard</a></p>` : ""}`;
+      <a href="#" data-goto="scoreboard">See the scoreboard</a></p>` : ""}
+    ${r.places[YOU] != null ? `<div class="row-actions"><button class="secondary" id="share">Share my result</button></div>` : ""}`;
+
+  $("#share", card)?.addEventListener("click", async (e) => {
+    const me = r.scores[YOU], place = r.places[YOU];
+    const beat = bots.filter((b) => r.places[b] > place).length;
+    const text = `📈 Stock Market Guesser, ${longDay(r.target_date)} close\n`
+      + `I finished ${ordinal(place)}, missed by ${me.pct.toFixed(2)}%, and beat ${beat} of ${bots.length} bots.`
+      + (s.streak > 1 ? ` 🔥 ${s.streak}-day streak.` : "") + `\nThink you can beat the bots?`;
+    const url = location.origin + "/";
+    try {
+      if (navigator.share) await navigator.share({ text, url });
+      else { await navigator.clipboard.writeText(`${text} ${url}`); e.target.textContent = "Copied!"; }
+    } catch { /* share sheet dismissed */ }
+  });
 }
 
 /* ---------- Practice ---------- */
 
-async function newPractice() {
+async function newPractice(note = "") {
   practiceResult = null;
   const el = $("#practice");
   el.innerHTML = `<p class="muted">Picking a mystery day…</p>`;
@@ -371,14 +386,14 @@ async function newPractice() {
     $("#retry-practice").addEventListener("click", newPractice);
     return;
   }
-  renderPracticeQuestion(practiceQ);
+  renderPracticeQuestion(practiceQ, note);
 }
 
-function renderPracticeQuestion(q) {
+function renderPracticeQuestion(q, note = "") {
   const el = $("#practice");
   const n = q.history.length;
   el.innerHTML = `<h2>Mystery day</h2>
-    <p class="lede">Here are 60 trading days of the S&amp;P 500 from somewhere in the last two years, a stretch the models
+    <p class="lede">${note}Here are 60 trading days of the S&amp;P 500 from somewhere in the last two years, a stretch the models
       never trained on. The date stays hidden.
       The last close was <b>${money(q.base_close)}</b>. Where did it close the next day?</p>
     <div class="grid">
@@ -389,7 +404,14 @@ function renderPracticeQuestion(q) {
     highlightLast: true, tooltipTitle: (i) => (i === n - 1 ? "Mystery day" : `${n - 1 - i} days earlier`),
   });
   bindGuess(el, q.base_close, async (value) => {
-    const res = await api("/api/practice", { q: q.q, guess: value });
+    let res;
+    try {
+      res = await api("/api/practice", { q: q.q, guess: value });
+    } catch (err) {
+      // The server forgets open questions when it restarts.
+      if (err.status === 410) return newPractice("That mystery day expired, so here's a new one. ");
+      throw err;
+    }
     practiceQ = null;
     practiceResult = res;
     renderPracticeResult(res);
@@ -398,7 +420,7 @@ function renderPracticeQuestion(q) {
 
 function renderPracticeResult({ result: r, history }) {
   const you = r.scores[YOU];
-  const rank = 1 + Object.values(r.scores).filter((s) => s.err < you.err).length;
+  const rank = r.places[YOU];
   const players = Object.keys(r.scores).length;
   const actualChg = change(r.actual, r.base);
   const predictions = Object.fromEntries(Object.entries(r.scores).filter(([p]) => p !== YOU).map(([p, s]) => [p, s.pred]));
@@ -447,7 +469,7 @@ function renderAccuracy(s) {
 
   const bt = s.backtest;
   if (!bt) {
-    $("#backtest-intro").textContent = "Still running: the models are being retrained month by month through the last two years. This takes two or three minutes after the server starts.";
+    $("#backtest-intro").textContent = "Still running: the models are being retrained month by month through the last two years. The first time the server starts, this takes two or three minutes.";
     $("#backtest").innerHTML = "";
     return;
   }
@@ -531,8 +553,16 @@ async function refresh() {
   } catch (err) {
     $("#loading").hidden = false;
     $("#loading").textContent = `Couldn't load market data: ${err.message}`;
+    if (!state) setTimeout(refresh, 15_000);  // still starting up: don't wait for the 10-minute refresh
   }
 }
+
+// First visit: explain the game until they dismiss it.
+$("#intro").hidden = localStorage.getItem("introDone") === "1";
+$("#intro-done").addEventListener("click", () => {
+  localStorage.setItem("introDone", "1");
+  $("#intro").hidden = true;
+});
 
 document.addEventListener("click", (e) => {
   const link = e.target.closest("[data-goto]");

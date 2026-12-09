@@ -3,9 +3,14 @@
 A Flask app that runs players' guesses for the next S&P 500 close against a panel of ML models. `README.md` covers gameplay and what each file does.
 
 ## Rules that always apply
-- Run exactly **one gunicorn worker** and **never use `--preload`**. The models live in process memory, and `app.py:57` starts the training thread at import time, so that thread has to start inside the worker.
-- `DATA_DIR` (`market.py:18`) holds `game.db`, which has every guess and the scoreboard, plus the cached price history. Never delete it or overwrite it.
+- Run exactly **one gunicorn worker** and **never use `--preload`**. The models live in process memory, and `app.py:79` starts the background refresher thread at import time, so that thread has to start inside the worker.
+- `DATA_DIR` (`market.py:18`) holds `game.db`, which has every guess and the scoreboard. Never delete it or overwrite it. It also holds:
+  - `backups/`: daily copies of `game.db`. Keep these.
+  - `sp500.csv`: the cached price history.
+  - `backtest.pkl`: a saved backtest, safe to delete (it rebuilds in 2–3 minutes).
 - To run locally: `python app.py`, then open http://127.0.0.1:5000.
+- Run `python -m pytest` before pushing. The tests run offline and never touch `data/`.
+- `requirements.txt` pins exact versions. Bump a pin deliberately, re-run the tests, and push. The usual reason is `yfinance` breaking when Yahoo changes its API.
 
 ---
 
