@@ -4,3 +4,12 @@ __pycache__/
 .venv/
 .cache/
 .pytest_cache/
+venv/
+.env
+*.log
+.claude/settings.local.json
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
