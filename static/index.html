@@ -9,13 +9,14 @@
   <meta property="og:title" content="Stock Market Guesser: you vs the bots">
   <meta property="og:description" content="Guess where the S&amp;P 500 closes tomorrow and take on ten machine-learning models. One guess a day, free, no sign-up.">
   <meta name="twitter:card" content="summary">
-  <meta name="theme-color" content="#2a78d6">
+  <meta name="theme-color" content="#000000">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
   <link rel="stylesheet" href="style.css">
   <script src="chart.umd.js"></script>  <!-- Chart.js 4.4.1, from the npm package -->
   <script src="app.js" defer></script>
 </head>
 <body>
+  <canvas id="bg" aria-hidden="true"></canvas>
   <header class="top">
     <div>
       <h1>Stock Market Guesser</h1>
@@ -149,5 +150,65 @@
       </article>
     </section>
   </main>
+  <script>
+    // Background: random-walk "price" lines scrolling left, and % changes fading in and out along the screen edges.
+    // Static when reduced motion is on.
+    (() => {
+      const c = document.getElementById('bg'), ctx = c.getContext('2d');
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const STEP = 8;  // px between points
+      const POPS = 4, LIFE = 2000;  // % labels on screen at once, ms each one lives
+      // color var, resting height (0 top, 1 bottom), px per frame
+      const lines = [['--model', 0.3, 0.6], ['--up', 0.45, 0.45], ['--humanity', 0.6, 0.75], ['--you', 0.7, 0.35], ['--down', 0.8, 0.55]]
+        .map(([v, mid, speed]) => ({ v, mid, speed, y: mid, off: 0, pts: [] }));
+      let dpr = 1;
+      const next = (l) => (l.y = Math.min(0.95, Math.max(0.05, l.y + (l.mid - l.y) * 0.02 + (Math.random() - 0.48) * 0.035)));
+      const pop = (born) => ({ born, right: Math.random() < 0.5, x: Math.random(), y: Math.random(), pct: (Math.random() - 0.45) * 6 });
+      const pops = Array.from({ length: POPS }, (_, i) => pop(performance.now() - (i * LIFE) / POPS));  // staggered
+      function resize() {
+        dpr = devicePixelRatio || 1;
+        c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+        const n = Math.ceil(innerWidth / STEP) + 2;
+        for (const l of lines) { while (l.pts.length < n) l.pts.push(next(l)); l.pts.length = n; }
+      }
+      function draw(now) {
+        const w = innerWidth, h = innerHeight, css = getComputedStyle(document.body);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.globalAlpha = 0.25;
+        for (const l of lines) {
+          const color = css.getPropertyValue(l.v).trim();
+          ctx.beginPath();
+          l.pts.forEach((p, i) => ctx.lineTo(i * STEP - l.off, p * h));
+          ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+          ctx.lineTo(w + STEP, h); ctx.lineTo(-STEP, h);
+          const g = ctx.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, color + '22'); g.addColorStop(1, color + '00');
+          ctx.fillStyle = g; ctx.fill();
+        }
+        ctx.font = '600 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+        const band = Math.min(140, w * 0.12);  // how far in from the edge labels can appear
+        pops.forEach((p, i) => {
+          const t = (now - p.born) / LIFE;
+          if (t >= 1) { pops[i] = pop(now); return; }
+          ctx.globalAlpha = 0.8 * Math.sin(Math.PI * t);  // fade in, then out
+          ctx.textAlign = p.right ? 'right' : 'left';
+          ctx.fillStyle = css.getPropertyValue(p.pct >= 0 ? '--up' : '--down').trim();
+          ctx.fillText(Math.abs(p.pct).toFixed(2) + '% ' + (p.pct >= 0 ? '\u25B2' : '\u25BC'),
+                       p.right ? w - 12 - p.x * band : 12 + p.x * band, 24 + p.y * (h - 36));
+        });
+      }
+      function tick(now) {
+        for (const l of lines) {
+          l.off += l.speed;
+          if (l.off >= STEP) { l.off -= STEP; l.pts.shift(); l.pts.push(next(l)); }
+        }
+        draw(now); requestAnimationFrame(tick);
+      }
+      addEventListener('resize', () => { resize(); draw(performance.now()); });
+      resize();
+      still ? draw(performance.now()) : requestAnimationFrame(tick);
+    })();
+  </script>
 </body>
 </html>
