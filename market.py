@@ -15,6 +15,7 @@ from pandas.tseries.offsets import CustomBusinessDay
 ET = ZoneInfo("America/New_York")
 TICKER = "^GSPC"
 COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
+EXTRAS = {"VIX": "^VIX", "TNX": "^TNX"}  # daily closes of the volatility index and the 10-year Treasury yield
 DATA_DIR = Path(os.environ.get("DATA_DIR", Path(__file__).parent / "data"))
 SNAPSHOT = Path(__file__).parent / "sp500.csv"  # committed history, so a fresh deploy only needs recent closes
 CACHE = DATA_DIR / "sp500.csv"                   # the snapshot plus every close fetched since
@@ -50,12 +51,18 @@ def lock_time(target: pd.Timestamp) -> datetime:
     return datetime.combine(target.date(), MARKET_OPEN, ET)
 
 
-def _download(start: str) -> pd.DataFrame:
-    raw = yf.Ticker(TICKER).history(start=start, auto_adjust=False)
+def _history(ticker: str, start: str) -> pd.DataFrame:
+    raw = yf.Ticker(ticker).history(start=start, auto_adjust=False)
     if raw.empty:
-        raise ValueError("Yahoo returned no data")
-    df = raw[COLUMNS].copy()
-    df.index = df.index.tz_localize(None).normalize()
+        raise ValueError(f"Yahoo returned no data for {ticker}")
+    raw.index = raw.index.tz_localize(None).normalize()
+    return raw[~raw.index.duplicated(keep="last")]
+
+
+def _download(start: str) -> pd.DataFrame:
+    df = _history(TICKER, start)[COLUMNS].copy()
+    for column, ticker in EXTRAS.items():
+        df[column] = _history(ticker, start)["Close"]
     return df.round(2)
 
 
@@ -64,6 +71,8 @@ def load_history(now: datetime) -> pd.DataFrame:
     If Yahoo can't be reached, the saved prices are used as they are."""
     saved = CACHE if CACHE.exists() else SNAPSHOT
     df = pd.read_csv(saved, index_col=0, parse_dates=True) if saved.exists() else None
+    if df is not None and not set(EXTRAS) <= set(df.columns):  # a cache from before VIX/TNX were added
+        df = pd.read_csv(SNAPSHOT, index_col=0, parse_dates=True)
     # Re-fetch the last week too, in case Yahoo revised a recent close.
     start = "2005-01-01" if df is None else (df.index[-1] - pd.Timedelta(days=7)).strftime("%Y-%m-%d")
     try:
@@ -76,6 +85,7 @@ def load_history(now: datetime) -> pd.DataFrame:
 
     # Yahoo occasionally sends a date twice or a bar with no prices; keep one complete bar per date.
     df = df[~df.index.duplicated(keep="last")].dropna(subset=["High", "Low", "Close"]).sort_index()
+    df[list(EXTRAS)] = df[list(EXTRAS)].ffill()  # the bond market closes on some days the stock market doesn't
     # During the session Yahoo's bar for today is a live quote, not a close.
     if df.index[-1].date() == now.date() and now.time() < CLOSE_FINAL:
         df = df.iloc[:-1]

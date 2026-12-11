@@ -25,8 +25,8 @@ def test_guessing_locks_at_the_open():
 def bars(*rows):
     """Daily OHLCV like Yahoo returns, from (date, close) pairs."""
     closes = [c for _, c in rows]
-    return pd.DataFrame({"Open": closes, "High": closes, "Low": closes, "Close": closes, "Volume": 1e9},
-                        index=pd.DatetimeIndex([d for d, _ in rows]))
+    return pd.DataFrame({"Open": closes, "High": closes, "Low": closes, "Close": closes, "Volume": 1e9,
+                         "VIX": 20.0, "TNX": 4.0}, index=pd.DatetimeIndex([d for d, _ in rows]))
 
 
 def test_load_history_cleans_yahoo_rows(monkeypatch, tmp_path):
@@ -48,3 +48,14 @@ def test_load_history_cleans_yahoo_rows(monkeypatch, tmp_path):
     # After the close settles, the 6th counts.
     df = market.load_history(datetime(2026, 11, 6, 16, 30, tzinfo=market.ET))
     assert df.index[-1] == pd.Timestamp("2026-11-06")
+
+
+def test_a_cache_from_before_vix_is_rebuilt_from_the_snapshot(monkeypatch, tmp_path):
+    bars(("2026-11-02", 100.0)).to_csv(tmp_path / "snapshot.csv")
+    bars(("2026-11-02", 100.0)).drop(columns=list(market.EXTRAS)).to_csv(tmp_path / "cache.csv")
+    monkeypatch.setattr(market, "SNAPSHOT", tmp_path / "snapshot.csv")
+    monkeypatch.setattr(market, "CACHE", tmp_path / "cache.csv")
+    monkeypatch.setattr(market, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(market, "_download", lambda start: (_ for _ in ()).throw(ConnectionError()))
+    df = market.load_history(datetime(2026, 11, 6, 17, 0, tzinfo=market.ET))
+    assert df.loc["2026-11-02", "VIX"] == 20.0

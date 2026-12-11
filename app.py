@@ -51,8 +51,7 @@ def refresh():
     base = df.index[-1]
     live = _snapshot[1] if _snapshot else None
     if live is None or live.as_of != base:
-        print(f"Training models on closes through {base.date()}...", flush=True)
-        live = ml.train_live(df)
+        live = ml.train_live(df, live)  # refits weekly, otherwise reuses last week's models
     game.open_round(base, market.next_session(base), live.last_close, live.forecasts)
     game.resolve(df)
     game.backup()

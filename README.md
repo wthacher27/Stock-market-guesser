@@ -120,7 +120,8 @@ Keep `--workers 1`, since each worker would train its own copy of the models.
 
 ## Price data
 
-`sp500.csv` is a saved copy of daily S&P 500 prices since 2005. On each refresh, the server only asks Yahoo
+`sp500.csv` is a saved copy of daily S&P 500 prices since 2005, plus the closes of the VIX and the 10-year
+Treasury yield (`^TNX`). On each refresh, the server only asks Yahoo
 Finance for the last week and appends anything new to `DATA_DIR/sp500.csv`. If Yahoo is unreachable, the app
 keeps running on the saved prices, and rounds are scored once Yahoo answers again.
 
@@ -129,9 +130,10 @@ keeps running on the saved prices, and rounds are scored once Yahoo answers agai
 | File | What it does |
 |---|---|
 | `market.py` | Loads prices and works out NYSE trading days and lock times. |
-| `ml.py` | Builds features (recent returns, moving-average gaps, volatility, RSI, range, volume) and trains every model on all saved history (`TRAIN_YEARS` can limit it) to predict tomorrow's % return, then calibrates each one by pulling noisy forecasts toward the typical daily drift. |
+| `ml.py` | Builds features (recent returns, moving-average gaps, volatility, RSI, range, volume, overnight gap, VIX, 10-year yield) and trains every model on all saved history (`TRAIN_YEARS` can limit it) to predict tomorrow's % return. Recent days count more: a day's weight halves every `HALF_LIFE_YEARS` (K-Nearest Neighbors can't weigh days, so it weighs them equally). Then each model is calibrated by pulling noisy forecasts toward the typical daily drift. |
 | `game.py` | Stores rounds and guesses in SQLite (`DATA_DIR/game.db`), scores them, and makes the daily backup. |
-| `app.py` | Flask server. A background thread refreshes prices every 10 minutes and, when a new close arrives, retrains and opens the next round. |
+| `app.py` | Flask server. A background thread refreshes prices every 10 minutes and, when a new close arrives, forecasts it and opens the next round. The live models refit once a week (`RETRAIN_DAYS`); in between, each close is forecast with last week's fit. |
+| `tune.py` | Offline: picks features, `HALF_LIFE_YEARS` and each model's hyperparameters by walk-forward error on the two years before the backtest. Prints its picks and changes nothing. |
 | `tests/` | Offline pytest suite. |
 | `static/` | The single-page front end (Chart.js for the price chart). |
 

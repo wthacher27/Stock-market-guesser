@@ -7,6 +7,10 @@ REPO=https://github.com/wthacher27/Stock-market-guesser.git
 APP=/opt/stock-guesser
 DOMAIN=${1:-$(curl -fsS https://checkip.amazonaws.com | tr . -).sslip.io}
 
+# 1 GB of swap: on a 1 GB plan a memory spike (pip, apt) then slows the box instead of killing the app.
+test -f /swapfile || { fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; }
+swapon --show | grep -q /swapfile || swapon /swapfile
+
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y git python3-venv unattended-upgrades caddy
 
