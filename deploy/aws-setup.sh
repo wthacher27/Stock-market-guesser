@@ -5,7 +5,8 @@
 set -euo pipefail
 REPO=https://github.com/wthacher27/Stock-market-guesser.git
 APP=/opt/stock-guesser
-DOMAIN=${1:-$(curl -fsS https://checkip.amazonaws.com | tr . -).sslip.io}
+SSLIP=$(curl -fsS https://checkip.amazonaws.com | tr . -).sslip.io
+DOMAIN=${1:-$SSLIP}
 
 # 1 GB of swap: on a 1 GB plan a memory spike (pip, apt) then slows the box instead of killing the app.
 test -f /swapfile || { fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; }
@@ -27,6 +28,8 @@ systemctl daemon-reload
 systemctl enable stock-guesser
 systemctl restart stock-guesser
 printf '%s {\n\tencode gzip\n\treverse_proxy 127.0.0.1:8000\n}\n' "$DOMAIN" > /etc/caddy/Caddyfile
+# With a real domain, keep the old sslip.io link working by redirecting it there.
+[ "$DOMAIN" = "$SSLIP" ] || printf '%s {\n\tredir https://%s{uri} permanent\n}\n' "$SSLIP" "$DOMAIN" >> /etc/caddy/Caddyfile
 systemctl enable caddy
 systemctl reload-or-restart caddy
 

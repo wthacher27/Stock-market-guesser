@@ -97,6 +97,8 @@ A single Ubuntu VM. Guesses live on its disk, and Caddy handles HTTPS.
    curl -fsSL https://raw.githubusercontent.com/wthacher27/Stock-market-guesser/main/deploy/aws-setup.sh | sudo bash -s -- yourdomain.com
    ```
    Leave off `-- yourdomain.com` to get a free `https://<ip>.sslip.io` URL. The script prints the URL at the end.
+   A free DuckDNS name (`name.duckdns.org`, set to the static IP on duckdns.org) works as the domain too. With a domain,
+   the old sslip.io URL redirects to it.
 5. **Snapshots** tab: turn on **automatic snapshots**. The app's daily backups sit on the same disk, and snapshots
    copy them off it.
 
