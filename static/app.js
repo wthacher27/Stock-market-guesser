@@ -267,12 +267,13 @@ function renderLive(s) {
       <p class="lede">You're locked in for the close on <b>${target}</b>.</p>
       <div class="locked"><span class="locked-value">${money(s.guess)}</span><span class="${tone(chg)}">${pct(chg)}</span></div>
       <p class="muted" id="crowd-line"></p>
-      <p class="notice">Results post after the 4:00 PM ET close on ${target}. Come back then to see who won.
-        Can't wait? Warm up in <a href="#" data-goto="practice">Practice</a>.</p>`;
+      <p class="notice">Results post after the 4:00 PM ET close on ${target}. Come back then to see who won.</p>
+      <p class="lede">While you wait, test yourself against the models on a mystery day from the past.</p>
+      <div class="row-actions"><button class="primary" data-goto="practice">Play a mystery day</button></div>`;
   } else if (!s.open) {
     call.innerHTML = `<h2>Your call${streakBadge(s.streak)}</h2>
       <p class="notice">The ${target} session has already opened, so guessing for it is closed.
-        A new round opens after today's 4:00 PM ET close. Meanwhile, try <a href="#" data-goto="practice">Practice</a>.</p>
+        A new round opens after today's 4:00 PM ET close. Meanwhile, try a <a href="#" data-goto="practice">mystery day</a>.</p>
       <p class="muted" id="crowd-line"></p>`;
   } else {
     call.innerHTML = `<h2>Your call${streakBadge(s.streak)}</h2>

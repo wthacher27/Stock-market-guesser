@@ -35,10 +35,10 @@ python -m pytest
     nobody plays.
 
   A head-to-head table shows Humanity's and your win-loss record against each bot.
-- **Practice.** Get a random "mystery day" from the last two years, with 60 days of chart and no date.
+- **Mystery Day.** Get a random mystery day from the last two years, with 60 days of chart and no date.
   Guess the next close and the answer is revealed right away. Each day's forecasts come from models retrained
   at the start of that month on only the data before it, so they're never more than a month out of date.
-  That retraining runs in the background and is saved to `DATA_DIR/backtest.pkl`. Practice takes two or three
+  That retraining runs in the background and is saved to `DATA_DIR/backtest.pkl`. Mystery Day takes two or three
   minutes to warm up the first time the server starts. After a restart it's ready within seconds.
 - **The models.** A 500-day backtest showing how each model would have done, compared with just guessing
   yesterday's close.

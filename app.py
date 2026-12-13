@@ -37,10 +37,10 @@ _practice = OrderedDict()    # practice question id -> its date, so the date isn
 # ponytail: in memory, so a restart resets the counts. Move to SQLite if people abuse restarts.
 _ip_guesses = (None, Counter())  # (round, guesses per IP this round)
 
-WARMING_UP = ("Practice is warming up: the models are being retrained month by month through the last two years. "
+WARMING_UP = ("Mystery days are warming up: the models are being retrained month by month through the last two years. "
               "The first time the server starts, this takes two or three minutes.")
 LOADING = "Still loading market data and training the models. Try again in a minute."
-EXPIRED = "That practice question has expired."
+EXPIRED = "That mystery day has expired."
 
 
 def refresh():
