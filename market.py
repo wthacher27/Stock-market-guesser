@@ -1,6 +1,6 @@
 """S&P 500 price history and NYSE session timing."""
 import os
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,7 +20,7 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", Path(__file__).parent / "data"))
 SNAPSHOT = Path(__file__).parent / "sp500.csv"  # committed history, so a fresh deploy only needs recent closes
 CACHE = DATA_DIR / "sp500.csv"                   # the snapshot plus every close fetched since
 MARKET_OPEN = time(9, 30)
-CLOSE_FINAL = time(16, 15)  # give the closing print a few minutes to settle
+SETTLE = timedelta(minutes=15)  # give the closing print a few minutes to settle
 
 
 class NYSEHolidays(AbstractHolidayCalendar):
@@ -44,6 +44,14 @@ def now_et() -> datetime:
 def next_session(day) -> pd.Timestamp:
     """First trading day strictly after `day`."""
     return pd.Timestamp(day).normalize() + SESSION
+
+
+def close_time(day) -> datetime:
+    """When a session closes: 4:00 PM ET, or 1:00 PM on the NYSE's half days (July 3 and Christmas Eve when they
+    fall Monday to Thursday, and the day after Thanksgiving). Unscheduled closures can't be known ahead."""
+    d = pd.Timestamp(day)
+    half = ((d.month, d.day) in ((7, 3), (12, 24)) and d.weekday() < 4) or (d.month == 11 and d.weekday() == 4 and 23 <= d.day <= 29)
+    return datetime.combine(d.date(), time(13) if half else time(16), ET)
 
 
 def lock_time(target: pd.Timestamp) -> datetime:
@@ -87,7 +95,7 @@ def load_history(now: datetime) -> pd.DataFrame:
     df = df[~df.index.duplicated(keep="last")].dropna(subset=["High", "Low", "Close"]).sort_index()
     df[list(EXTRAS)] = df[list(EXTRAS)].ffill()  # the bond market closes on some days the stock market doesn't
     # During the session Yahoo's bar for today is a live quote, not a close.
-    if df.index[-1].date() == now.date() and now.time() < CLOSE_FINAL:
+    if df.index[-1].date() == now.date() and now < close_time(now) + SETTLE:
         df = df.iloc[:-1]
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     df.to_csv(CACHE)

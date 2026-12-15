@@ -8,6 +8,7 @@ const tone = (n) => (n > 0 ? "up" : n < 0 ? "down" : "");
 const change = (price, base) => (price / base - 1) * 100;
 const day = (iso, opts = { weekday: "short", month: "short", day: "numeric" }) =>
   new Date(iso + "T12:00:00").toLocaleDateString("en-US", opts);
+const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 const longDay = (iso) => day(iso, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 const ordinal = (n) => {
   const suffix = ["th", "st", "nd", "rd"], v = n % 100;
@@ -72,9 +73,25 @@ const crosshair = {
   },
 };
 
-function priceChart(id, labels, closes, { highlightLast = false, tooltipTitle, guess } = {}) {
+function priceChart(id, labels, closes, { highlightLast = false, tooltipTitle, guess, next } = {}) {
   charts[id]?.destroy();
   const last = closes.length - 1;
+  // A guess for the next session: a dashed line from the last close out to it. moveGuess() slides its end.
+  const projection = next == null ? [] : [{
+    label: "Your guess",
+    projection: true,
+    order: -1,
+    data: [...closes.map((c, i) => (i === last ? c : null)), next.value],
+    borderColor: css("--you"),
+    backgroundColor: css("--you"),
+    borderWidth: 2,
+    borderDash: [5, 4],
+    pointRadius: (c) => (c.dataIndex === last + 1 ? 6 : 0),
+    pointHoverRadius: 6,
+    pointBorderColor: css("--surface"),
+    pointBorderWidth: 2,
+  }];
+  if (next) labels = [...labels, next.label];
   const guessMarker = guess == null ? [] : [{
     label: "Your guess",
     order: -1,  // draw on top of the close line's end dot when they overlap
@@ -102,7 +119,7 @@ function priceChart(id, labels, closes, { highlightLast = false, tooltipTitle, g
         pointBorderWidth: 2,
         pointHoverRadius: 5,
         tension: 0,
-      }, ...guessMarker],
+      }, ...guessMarker, ...projection],
     },
     options: {
       maintainAspectRatio: false,
@@ -112,7 +129,7 @@ function priceChart(id, labels, closes, { highlightLast = false, tooltipTitle, g
         legend: { display: false },
         tooltip: {
           displayColors: false,
-          filter: (item) => item.parsed.y != null,
+          filter: (item) => item.parsed.y != null && !(item.dataset.projection && item.dataIndex === last),
           callbacks: {
             title: (items) => (tooltipTitle ? tooltipTitle(items[0].dataIndex) : longDay(labels[items[0].dataIndex])),
             label: (item) => (item.dataset.label ? `${item.dataset.label}: ` : "") + money(item.parsed.y),
@@ -137,6 +154,14 @@ function priceChart(id, labels, closes, { highlightLast = false, tooltipTitle, g
     },
     plugins: [crosshair],
   });
+}
+
+function moveGuess(id, value) {
+  const chart = charts[id];
+  const line = chart?.data.datasets.find((d) => d.projection);
+  if (!line || !Number.isFinite(value)) return;
+  line.data[line.data.length - 1] = value;
+  chart.update("none");
 }
 
 /* ---------- Forecast strip ---------- */
@@ -203,7 +228,7 @@ function guessForm(buttonLabel) {
   </form>`;
 }
 
-function bindGuess(root, base, submit) {
+function bindGuess(root, base, submit, chartId) {
   const form = $("form", root);
   const num = $('input[type="number"]', form);
   const range = $('input[type="range"]', form);
@@ -213,6 +238,7 @@ function bindGuess(root, base, submit) {
 
   const show = () => {
     const v = parseFloat(num.value);
+    moveGuess(chartId, v);
     implied.innerHTML = Number.isFinite(v)
       ? `<span class="${tone(+change(v, base).toFixed(2))}">${pct(change(v, base))}</span> from the last close of ${money(base)}`
       : "";
@@ -253,7 +279,11 @@ function renderLive(s) {
   $("#last-close").textContent = money(s.last_close);
   $("#last-change").innerHTML = `<span class="${tone(dayChange)}">${signed(dayChange)} (${pct(change(s.last_close, s.prev_close))})</span>`;
   $("#as-of").textContent = `Close on ${longDay(s.as_of)}`;
-  priceChart("live-chart", s.history.map((p) => p.date), s.history.map((p) => p.close));
+  // Project the guess onto the chart: the locked one, or the one being typed while guessing is open.
+  const typed = parseFloat($("#call input[type=number]")?.value);
+  const next = s.guess ?? (s.open ? (Number.isFinite(typed) ? typed : s.last_close) : null);
+  priceChart("live-chart", s.history.map((p) => p.date), s.history.map((p) => p.close),
+    next == null ? {} : { next: { label: s.target_date, value: next } });
 
   const target = day(s.target_date);
   const call = $("#call");
@@ -267,13 +297,13 @@ function renderLive(s) {
       <p class="lede">You're locked in for the close on <b>${target}</b>.</p>
       <div class="locked"><span class="locked-value">${money(s.guess)}</span><span class="${tone(chg)}">${pct(chg)}</span></div>
       <p class="muted" id="crowd-line"></p>
-      <p class="notice">Results post after the 4:00 PM ET close on ${target}. Come back then to see who won.</p>
+      <p class="notice">Results post after the ${clock(s.close_at)} ET close on ${target}. Come back then to see who won.</p>
       <p class="lede">While you wait, test yourself against the models on a mystery day from the past.</p>
       <div class="row-actions"><button class="primary" data-goto="practice">Play a mystery day</button></div>`;
   } else if (!s.open) {
     call.innerHTML = `<h2>Your call${streakBadge(s.streak)}</h2>
       <p class="notice">The ${target} session has already opened, so guessing for it is closed.
-        A new round opens after today's 4:00 PM ET close. Meanwhile, try a <a href="#" data-goto="practice">mystery day</a>.</p>
+        A new round opens after today's ${clock(s.close_at)} ET close. Meanwhile, try a <a href="#" data-goto="practice">mystery day</a>.</p>
       <p class="muted" id="crowd-line"></p>`;
   } else {
     call.innerHTML = `<h2>Your call${streakBadge(s.streak)}</h2>
@@ -281,7 +311,7 @@ function renderLive(s) {
       ${guessForm("Lock it in")}
       <p class="muted" id="countdown">${countdown(s.lock_at)}</p>
       <p class="muted" id="crowd-line"></p>`;
-    bindGuess(call, s.last_close, async (value) => render(await api("/api/guess", { guess: value })));
+    bindGuess(call, s.last_close, async (value) => render(await api("/api/guess", { guess: value })), "live-chart");
   }
   callKey = key;
 
@@ -402,7 +432,8 @@ function renderPracticeQuestion(q, note = "") {
       <div>${guessForm("Reveal")}</div>
     </div>`;
   priceChart("practice-chart", q.history.map((_, i) => i), q.history, {
-    highlightLast: true, tooltipTitle: (i) => (i === n - 1 ? "Mystery day" : `${n - 1 - i} days earlier`),
+    highlightLast: true, next: { label: n, value: q.base_close },
+    tooltipTitle: (i) => (i === n ? "The next day" : i === n - 1 ? "Mystery day" : `${n - 1 - i} days earlier`),
   });
   bindGuess(el, q.base_close, async (value) => {
     let res;
@@ -416,7 +447,7 @@ function renderPracticeQuestion(q, note = "") {
     practiceQ = null;
     practiceResult = res;
     renderPracticeResult(res);
-  });
+  }, "practice-chart");
 }
 
 function renderPracticeResult({ result: r, history }) {
@@ -465,7 +496,7 @@ function renderAccuracy(s) {
     { label: "Avg miss", value: (r) => money(r.avg_err) },
     { label: "Avg miss %", value: (r) => r.avg_pct.toFixed(3) + "%" },
     { label: "Called direction", value: (r) => direction(r.direction) },
-  ], s.accuracy) : `<p class="empty">No finished rounds yet. The first results arrive after the next 4:00 PM ET close.
+  ], s.accuracy) : `<p class="empty">No finished rounds yet. The first results arrive after the next market close.
     Until then, the backtest below shows how each model did over the last two years.</p>`;
 
   const bt = s.backtest;

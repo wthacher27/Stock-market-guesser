@@ -8,7 +8,7 @@ import time
 import traceback
 import warnings
 from collections import Counter, OrderedDict
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from flask import Flask, abort, g, jsonify, make_response, request
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -129,7 +129,7 @@ def healthz():
     if not _ready.is_set():
         return jsonify(ok=False, error="loading"), 503
     base = _snapshot[0].index[-1]
-    due = datetime.combine(market.next_session(base).date(), market.CLOSE_FINAL, market.ET) + STALE_AFTER
+    due = market.close_time(market.next_session(base)) + market.SETTLE + STALE_AFTER
     ok = market.now_et() < due
     return jsonify(ok=ok, as_of=day(base)), 200 if ok else 503
 
@@ -153,6 +153,7 @@ def state():
         "prev_close": float(df["Close"].iloc[-2]),
         "target_date": day(target),
         "lock_at": lock.isoformat(),
+        "close_at": market.close_time(target).isoformat(),
         "open": is_open,
         "guess": guess,
         "streak": game.streak(g.player, is_open),

@@ -1,7 +1,7 @@
 """Through the Flask API, offline on the committed price snapshot (see conftest.py)."""
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -82,7 +82,7 @@ def test_one_network_gets_a_few_guesses_per_round(client, snapshot):
 
 def test_healthz_fails_once_a_close_is_late(monkeypatch, snapshot):
     df, _ = snapshot
-    due = datetime.combine(market.next_session(df.index[-1]).date(), market.CLOSE_FINAL, market.ET)
+    due = market.close_time(market.next_session(df.index[-1])) + market.SETTLE
     monkeypatch.setattr(market, "now_et", lambda: due)
     assert app.app.test_client().get("/healthz").status_code == 200
     monkeypatch.setattr(market, "now_et", lambda: due + app.STALE_AFTER)
