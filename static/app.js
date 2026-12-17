@@ -51,6 +51,8 @@ function showTab(name) {
   history.replaceState(null, "", url);
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
   document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== `tab-${name}`));
+  // The how-to-play card follows you between the two screens you can land on.
+  if (name === "live" || name === "practice") $(`#tab-${name}`).prepend($("#intro"));
   if (name === "practice" && !practiceQ && !practiceResult) newPractice();
 }
 
@@ -570,7 +572,7 @@ function renderModels(s) {
 function render(s) {
   state = s;
   $("#loading").hidden = true;
-  if (document.querySelectorAll(".tab:not([hidden])").length === 0) showTab(location.hash.slice(1));
+  if (document.querySelectorAll(".tab:not([hidden])").length === 0) showTab(location.hash.slice(1) || (s.open ? "live" : "practice"));
   renderLastRound(s);
   renderLive(s);
   renderScoreboard(s);
